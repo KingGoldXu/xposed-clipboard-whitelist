@@ -14,10 +14,11 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import java.util.ArrayList;
 import java.util.Arrays;
 
+import io.github.libxposed.service.XposedService;
 import sh.tablet.bgclipboard.ui.ListAdapter;
 import sh.tablet.bgclipboard.util.DataUtils;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends AppCompatActivity implements App.ServiceStateListener {
     private ListAdapter adapter;
     private ArrayList<String> data;
 
@@ -30,18 +31,49 @@ public class MainActivity extends AppCompatActivity {
         RecyclerView recyclerView = findViewById(R.id.recyclerView);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
 
-        data = DataUtils.loadData(this);
-        if (data == null || data.isEmpty()) {
-            data = new ArrayList<>(Arrays.asList("com.fooview.android.fooview", "com.baidu.input_oppo"));
-            DataUtils.saveData(data, this);
-        }
+        data = loadInitialData();
         adapter = new ListAdapter(data);
         recyclerView.setAdapter(adapter);
 
         FloatingActionButton fabAdd = findViewById(R.id.fabAdd);
-        fabAdd.setOnClickListener(view -> {
-            // 弹出对话框以添加新项
-            showAddItemDialog();
+        fabAdd.setOnClickListener(view -> showAddItemDialog());
+    }
+
+    private ArrayList<String> loadInitialData() {
+        ArrayList<String> loaded = DataUtils.loadData();
+        if (loaded == null || loaded.isEmpty()) {
+            loaded = new ArrayList<>(Arrays.asList("com.fooview.android.fooview", "com.baidu.input_oppo"));
+            DataUtils.saveData(loaded);
+        }
+        return loaded;
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        App.addServiceStateListener(this);
+        onServiceStateChanged(App.getService());
+    }
+
+    @Override
+    protected void onStop() {
+        App.removeServiceStateListener(this);
+        super.onStop();
+    }
+
+    @Override
+    public void onServiceStateChanged(XposedService service) {
+        if (service == null) {
+            return;
+        }
+        ArrayList<String> loaded = DataUtils.loadData();
+        if (loaded == null || loaded.isEmpty()) {
+            return;
+        }
+        runOnUiThread(() -> {
+            data.clear();
+            data.addAll(loaded);
+            adapter.notifyDataSetChanged();
         });
     }
 
@@ -57,7 +89,7 @@ public class MainActivity extends AppCompatActivity {
             String newItem = input.getText().toString();
             if (!newItem.isEmpty()) {
                 data.add(newItem);
-                DataUtils.saveData(data, this);
+                DataUtils.saveData(data);
                 adapter.notifyItemInserted(data.size() - 1);
             }
         });

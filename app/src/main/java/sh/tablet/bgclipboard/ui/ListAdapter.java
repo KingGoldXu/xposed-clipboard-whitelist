@@ -35,7 +35,7 @@ public class ListAdapter extends RecyclerView.Adapter<ListAdapter.ViewHolder> {
         holder.textView.setText(data.get(position));
         holder.deleteButton.setOnClickListener(view -> {
             data.remove(position);
-            DataUtils.saveData(data, holder.itemView.getContext());
+            DataUtils.saveData(data);
             notifyItemRemoved(position);
             notifyItemRangeChanged(position, data.size());
         });

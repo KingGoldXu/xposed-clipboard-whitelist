@@ -1,67 +1,86 @@
 package sh.tablet.bgclipboard;
 
+import android.content.SharedPreferences;
 import android.util.Log;
+
+import androidx.annotation.NonNull;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import de.robv.android.xposed.IXposedHookLoadPackage;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XSharedPreferences;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_LoadPackage;
+import io.github.libxposed.api.XposedModule;
+import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam;
 
-public class BGClipboard implements IXposedHookLoadPackage {
-    private static final String logTag = "===tablettttttt===";
-    private static final String clipboardService = "com.android.server.clipboard.ClipboardService";
-    private static XSharedPreferences getPref(String path) {
-        XSharedPreferences pref = new XSharedPreferences(BuildConfig.APPLICATION_ID, path);
-        return pref.getFile().canRead() ? pref : null;
-    }
-    private static List<String> allowedPackages = new ArrayList<>(Arrays.asList("com.fooview.android.fooview", "com.baidu.input_oppo"));
+/**
+ * Entry class of the module, registered in {@code META-INF/xposed/java_init.list}.
+ * <p>
+ * Grants clipboard read access to whitelisted packages by hooking
+ * {@code com.android.server.clipboard.ClipboardService#isDefaultIme(int, String)}
+ * in the system server process.
+ */
+public class BGClipboard extends XposedModule {
+    private static final String TAG = "BGClipboard";
+    private static final String PREFS_GROUP = "packages";
+    private static final String KEY_ALLOW_LIST = "allow_list";
+    private static final List<String> DEFAULT_PACKAGES =
+            new ArrayList<>(Arrays.asList("com.fooview.android.fooview", "com.baidu.input_oppo"));
+
+    private final Gson gson = new Gson();
+    private final Type listType = new TypeToken<ArrayList<String>>() {}.getType();
+    private volatile List<String> allowedPackages = new ArrayList<>(DEFAULT_PACKAGES);
 
     @Override
-    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
-        XSharedPreferences pref;
-        if(lpparam.packageName.equals("android")) {
-            pref = getPref("packages");
-            if (pref != null) {
-                Gson gson = new Gson();
-                String json = pref.getString("allow_list", null);
-                Type type = new TypeToken<ArrayList<String>>() {}.getType();
-                if (json != null) {
-                    allowedPackages = gson.fromJson(json, type);
+    public void onSystemServerStarting(@NonNull SystemServerStartingParam param) {
+        // 1. Load the allow list written by the module's UI, and keep it in sync.
+        try {
+            SharedPreferences prefs = getRemotePreferences(PREFS_GROUP);
+            updateAllowList(prefs);
+            prefs.registerOnSharedPreferenceChangeListener((sp, key) -> {
+                if (KEY_ALLOW_LIST.equals(key)) {
+                    updateAllowList(sp);
                 }
-                XposedBridge.log("allowedPackages: " + allowedPackages.toString());
-            } else {
-                XposedBridge.log("------------- can not getPref -------------");
+            });
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "Cannot read remote preferences, using defaults", t);
+        }
+
+        // 2. Hook ClipboardService.isDefaultIme to let whitelisted packages read the clipboard.
+        try {
+            Class<?> clazz = Class.forName(
+                    "com.android.server.clipboard.ClipboardService", true, param.getClassLoader());
+            Method method = clazz.getDeclaredMethod("isDefaultIme", int.class, String.class);
+            try {
+                method.setAccessible(true);
+            } catch (Throwable ignored) {
             }
-            XposedHelpers.findAndHookMethod(clipboardService,
-                    lpparam.classLoader,
-                    "isDefaultIme",
-                    int.class,
-                    String.class,
-                    new XC_MethodHook() {
-                        @Override
-                        protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                            try {
-                                String packageName = (String) param.args[1];
-                                if (allowedPackages.contains(packageName)) {
-                                    param.setResult(true);
-                                } else {
-                                    param.setResult(false);
-                                }
-                            } catch (Throwable t) {
-                                Log.e(logTag, "Failed to override isDefaultIme(int, String)", t);
-                            }
-                        }
-                    });
+            hook(method).intercept(chain -> {
+                String packageName = (String) chain.getArg(1);
+                return allowedPackages.contains(packageName);
+            });
+        } catch (Throwable t) {
+            log(Log.ERROR, TAG, "Failed to hook ClipboardService.isDefaultIme", t);
+        }
+    }
+
+    private void updateAllowList(SharedPreferences prefs) {
+        String json = prefs.getString(KEY_ALLOW_LIST, null);
+        if (json == null) {
+            allowedPackages = new ArrayList<>(DEFAULT_PACKAGES);
+            return;
+        }
+        try {
+            List<String> list = gson.fromJson(json, listType);
+            if (list != null) {
+                allowedPackages = new ArrayList<>(list);
+            }
+        } catch (Throwable t) {
+            log(Log.ERROR, TAG, "Failed to parse allow list", t);
         }
     }
 }
