@@ -5,12 +5,13 @@ plugins {
 android {
     signingConfigs {
         debug {
+            keyAlias 'androiddebugkey'
             keyPassword '123456'
-            storeFile file('C:\\Android\\.android\\debug.keystore')
+            storeFile file(System.getProperty("user.home") + '/.android/debug.keystore')
             storePassword '123456'
         }
         release {
-            storeFile file('C:\\Users\\Corinthe\\projs\\clipmod\\keys\\my-release-key.keystore')
+            storeFile file(System.getProperty("user.home") + '/android-tools/release.keystore')
             storePassword '123456'
             keyAlias 'tabs!'
             keyPassword '123456'
