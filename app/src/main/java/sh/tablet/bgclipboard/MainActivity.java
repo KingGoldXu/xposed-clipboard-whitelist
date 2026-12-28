@@ -2,14 +2,19 @@ package sh.tablet.bgclipboard;
 
 import android.os.Bundle;
 import android.text.InputType;
-import android.widget.EditText;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -21,21 +26,29 @@ import sh.tablet.bgclipboard.util.DataUtils;
 public class MainActivity extends AppCompatActivity implements App.ServiceStateListener {
     private ListAdapter adapter;
     private ArrayList<String> data;
+    private TextView emptyView;
+    private TextView emptyViewHint;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        setTitle(R.string.app_name); // 设置标题
+
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
+
+        emptyView = findViewById(R.id.emptyView);
+        emptyViewHint = findViewById(R.id.emptyViewHint);
 
         RecyclerView recyclerView = findViewById(R.id.recyclerView);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
 
         data = loadInitialData();
-        adapter = new ListAdapter(data);
+        adapter = new ListAdapter(data, this::updateEmptyState);
         recyclerView.setAdapter(adapter);
+        updateEmptyState(data.isEmpty());
 
-        FloatingActionButton fabAdd = findViewById(R.id.fabAdd);
+        ExtendedFloatingActionButton fabAdd = findViewById(R.id.fabAdd);
         fabAdd.setOnClickListener(view -> showAddItemDialog());
     }
 
@@ -46,6 +59,11 @@ public class MainActivity extends AppCompatActivity implements App.ServiceStateL
             DataUtils.saveData(loaded);
         }
         return loaded;
+    }
+
+    private void updateEmptyState(boolean empty) {
+        emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
+        emptyViewHint.setVisibility(empty ? View.VISIBLE : View.GONE);
     }
 
     @Override
@@ -74,27 +92,36 @@ public class MainActivity extends AppCompatActivity implements App.ServiceStateL
             data.clear();
             data.addAll(loaded);
             adapter.notifyDataSetChanged();
+            updateEmptyState(data.isEmpty());
         });
     }
 
     private void showAddItemDialog() {
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle(R.string.add_package);
+        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
 
-        final EditText input = new EditText(this);
+        TextInputLayout textInputLayout = new TextInputLayout(this);
+        textInputLayout.setHint(getString(R.string.package_hint));
+        TextInputEditText input = new TextInputEditText(textInputLayout.getContext());
         input.setInputType(InputType.TYPE_CLASS_TEXT);
-        builder.setView(input);
+        textInputLayout.addView(input);
 
-        builder.setPositiveButton(R.string.ok, (dialog, which) -> {
-            String newItem = input.getText().toString();
-            if (!newItem.isEmpty()) {
-                data.add(newItem);
-                DataUtils.saveData(data);
-                adapter.notifyItemInserted(data.size() - 1);
-            }
-        });
-        builder.setNegativeButton(R.string.cancel, (dialog, which) -> dialog.cancel());
+        FrameLayout container = new FrameLayout(this);
+        container.setPadding(padding, padding / 2, padding, 0);
+        container.addView(textInputLayout);
 
-        builder.show();
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.add_package)
+                .setView(container)
+                .setPositiveButton(R.string.ok, (dialog, which) -> {
+                    String newItem = input.getText() == null ? "" : input.getText().toString().trim();
+                    if (!newItem.isEmpty()) {
+                        data.add(newItem);
+                        DataUtils.saveData(data);
+                        adapter.notifyItemInserted(data.size() - 1);
+                        updateEmptyState(data.isEmpty());
+                    }
+                })
+                .setNegativeButton(R.string.cancel, (dialog, which) -> dialog.cancel())
+                .show();
     }
 }

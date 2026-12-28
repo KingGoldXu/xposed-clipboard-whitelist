@@ -7,6 +7,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
 
 import io.github.libxposed.service.XposedService;
 import io.github.libxposed.service.XposedServiceHelper;
+import com.google.android.material.color.DynamicColors;
 
 /**
  * Application entry that binds to the LSPosed framework service and exposes it
@@ -42,6 +43,7 @@ public class App extends Application implements XposedServiceHelper.OnServiceLis
     @Override
     public void onCreate() {
         super.onCreate();
+        DynamicColors.applyToActivitiesIfAvailable(this);
         XposedServiceHelper.registerListener(this);
     }
 
